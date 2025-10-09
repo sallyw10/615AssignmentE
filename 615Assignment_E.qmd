@@ -1,0 +1,129 @@
+---
+title: "615Assignment_E"
+format: pdf
+editor: visual
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  message = FALSE,
+  warning = FALSE
+)
+```
+
+```{r}
+library(tidyr)
+library(stringr)
+library(readr)
+library(dplyr)
+library(data.table)
+library(labelled)
+library(magrittr)
+library(rvest)
+```
+
+# Part1 World Development Bank Data Dataset
+
+## 1:Import the dataset into R
+
+```{r}
+WDBD <- read.csv("WDBD.csv", header = TRUE)
+head(WDBD)
+```
+
+## 2: Remove metadata rows at the bottom
+
+```{r}
+dataset <- read.csv("WDBD.csv", nrow = 2976)
+description <- read_csv("WDBD.csv", skip = 2982, col_names = T)
+description <- description[-8, ]
+```
+
+## 3: Reshape the dataset
+
+```{r}
+single_year <- dataset %>%
+  pivot_longer(
+    cols = matches("^X[0-9]{4}"), 
+    names_to = "Year", 
+    values_to = "Value"
+    ) %>%
+  mutate(
+    Year = as.numeric(str_extract(Year,"\\d{4}"))
+  )
+head(single_year)
+
+id_names <- single_year %>%
+  pivot_wider(
+    id_cols = c(Country.Name, Country.Code, Year),  
+    names_from = Series.Name, 
+    values_from = Value)
+head(id_names)
+```
+Explanation: I used pivot_longer() to stack all year columns into one Year–Value pair and turned Year into a number. Then I used pivot_wider() with id_cols = Country.Name, Country.Code, Year and names_from = Series.Name to make one column per indicator.
+
+## 4: Handle Units of Measure
+
+```{r}
+data_measure <- single_year %>%
+  left_join(description %>% select(Code, `Unit of measure`),
+            by = c("Series.Code" = "Code"))
+head(data_measure)
+```
+Explanation: Based on I define description, I matched each row with its unit from the metadata using Series.Code, and saved it in a new Unit column. I make the unit has %, weighted average, Sum, $, NA and so on. 
+
+```{r}
+write_csv(single_year, "clean_WDBD_long.csv")
+write_csv(id_names, "clean_WDBD_wider.csv")
+write_csv(data_measure, "clean_WDBD_measure.csv")
+```
+
+```{r}
+write_csv(data_measure, "clean_WDBD.csv")
+```
+
+# Part2 Movies Data Dataset
+
+## 1: Import the dataset into R.
+
+```{r}
+movies <- read.csv("movies.csv")
+head(movies)
+```
+
+## 2: Use appropriate tidy functions
+
+```{r}
+movies_tidy <- movies %>%
+  mutate(
+    year  = stringr::str_extract(title, "\\(\\d{4}\\)\\s*$") %>% readr::parse_number(),
+    title_clean = stringr::str_remove(title, "\\s*\\(\\d{4}\\)\\s*$") %>% stringr::str_trim()
+  ) %>%
+  select(movieId, title_clean, year, genres)
+
+head(movies_tidy)
+```
+Explanation: I grabbed the 4-digit year from the end, turned it into a number, and removed “(year)” to make a clean title. I kept the genres column as is now, so I can split it into separate genres later.
+
+```{r}
+write_csv(movies_tidy, "clean_movie_tidy.csv")
+```
+
+## 3: Explore other ways the dataset may need tidying (e.g., column naming, handling missing values).
+
+```{r}
+movies_long <- movies_tidy %>%
+  tidyr::separate_rows(genres, sep = "\\|") %>%
+  mutate(
+    genres = na_if(genres, "(no genres listed)"),
+    genres = dplyr::if_else(genres == "", NA_character_, genres)
+  )
+
+head(movies_long)
+```
+Explanation: I turned “(no genres listed)” and empty strings into NA to mark missing values. So the dataset will be more tidy.
+
+```{r}
+write_csv(movies_long, "clean_movies_long.csv")
+```
+
